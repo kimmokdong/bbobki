@@ -415,6 +415,14 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnCloseHighlight) {
     btnCloseHighlight.addEventListener('click', () => {
       highlightOverlay.classList.add('hidden');
+      
+      // 모달을 끄면 다시 속도를 x1로 되돌림 (나머지 경기 시청)
+      window.MarbleGame.setSpeed(1.0);
+      
+      // UI 우측 스피드 버튼 상태 동기화
+      speedBtns.forEach(b => b.classList.remove('active'));
+      const btn1x = Array.from(speedBtns).find(b => b.getAttribute('data-speed') === '1');
+      if (btn1x) btn1x.classList.add('active');
     });
   }
 
