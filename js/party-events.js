@@ -6,11 +6,7 @@
   const tricks={
     soda:['사이다 뚜껑 열립니다!','뻥! 탄산 거품이 솟아요!','#1f949c'],
     pop:['옥수수 볶는 중…','톡톡! 팝콘 범퍼!','#c5561b'],
-    disco:['세탁기 문을 닫아 주세요!','탈수 중! 좌우로 흔들흔들!','#9039dc'],
     magnet:['자석에 전기가 들어와요!','철썩! 오리한테 달라붙어요!','#8345c9'],
-    turbo:['수상한 고구마를 먹었다!','뿡! 방귀 부스터!','#21724b'],
-    mini:['구슬이 작아진다고?','꼬마 구슬! 틈새로 쏙!','#2353bc'],
-    jelly:['말랑말랑해지는 중…','탱탱 젤리! 벽에서 더 세게!','#ab3964']
   }
   // 양쪽 발사대의 빈 칸을 무작위로 뽑고 칸 안에서도 출발점과 속도를 달리한다.
   // 출발 전에 보여 주는 이름표와 실제 첫 프레임이 같은 좌표를 사용한다.
@@ -51,20 +47,25 @@
   function race(list,w,h,seconds){
     const n=list.length,u=Math.min(w/980,h/700)
     const sections=seconds<7?3:seconds<30?10:21
-    const length=h*(sections+1.84),steps=[],tracks=[],hits=[]
+    const steps=[],tracks=[],hits=[]
     const pitch=w/Math.max(5,Math.round(w/(182*u)))
     const r=Math.min(28*u,pitch*.17,Math.sqrt(w*h/(n*29)))
     const exit=Math.max(2.55*r,w*.076)
-    const chute={middle:w/2,exit,start:length-1.36*h,throat:length-.17*h,slope:(w/2-exit)/(1.19*h)}
     const pegs=[],seed=Math.random()*tau
     const balls=scatter(list,w,h,r,u,seed)
     const live=new Set(balls)
+    for(const ball of balls)ball.routes=new Set()
     const winds=[],bouncers=[],mouths=[]
     const obstacles=PartyMotion.drawKinds('map',['gate','sweep','gate','duo','sweep'],sections)
     const trap=sections-2-PartyData.random(sections>5?2:1)
     obstacles[trap]='gate'
+    const zones=PartyCourse.course(sections,trap,w,h,r,u)
+    // 맨 끝에 합류 구간이 뽑혀도 출구와 결승 경사면 사이에 여유를 남긴다.
+    const length=Math.max(h*(sections+1.84),zones.at(-1).end+h*1.5)
+    const chute={middle:w/2,exit,start:length-1.36*h,throat:length-.17*h,slope:(w/2-exit)/(1.19*h)}
     for(let j=0;j<sections;j++){
       const y=(j+.98)*h
+      if(zones.some(z=>z.slot===j))continue
       const type=obstacles[j]
       if(type==='gate'){
         mouths.push({y,trap:j===trap||sections>8&&j>2&&Math.random()<.26,hold:51+Math.random()*45,phase:Math.random()*tau,rate:2.8+Math.random()*1.5,offset:Math.random()*.26-.13})
@@ -76,6 +77,7 @@
       }
       if(Math.random()<.71)winds.push({y:y-h*.145,height:h*.145,phase:Math.random()*tau})
       for(const dy of [-.37,.35]){
+        if(zones.some(z=>z.slot===j+Math.sign(dy)))continue
         const gap=dy<0?pitch*1.21:pitch
         for(let x=gap*(.36+Math.random()*.55);x<w-gap*.23;x+=gap){
           const toy=Math.random()<.32
@@ -87,18 +89,17 @@
     const base=length/(12*u),max=Math.ceil(base*3.4+720)
     const period=Math.ceil(base*2.05)
     const events=PartyMotion.timeline(PartyMotion.drawKinds('marble',Object.keys(tricks),
-      Math.max(3,Math.round(period/(102+Math.random()*44)))),period,18)
+      Math.max(3,Math.round(period/(165+Math.random()*60)))),period,18)
     const lanes=PartyMotion.drawKinds('whale',[.095,.5,.905],Math.ceil(max/66)+1)
     let cycle=-1,nextSplash=0,splashStart=0
-    const bands=Array.from({length:sections+2},()=>[])
+    const bands=Array.from({length:Math.ceil(length/h)},()=>[])
     // 긴 코스에서도 바로 위아래 구간의 핀만 검사한다.
     for(const pin of pegs)for(let m=-1;m<=1;m++)bands[Math.floor(pin.y/h)+m]?.push(pin)
     for(let k=0;live.size;k++){
       const t=k/60,tools=[],jets=winds.map(a=>Math.cos(t*3.7+a.phase))
       const event=events.find(e=>k>=e.cue&&k<e.start+e.duration)
       const act=k>=event?.start?event.kind:''
-      const size=act==='mini'?.62:act==='jelly'?1.16:1
-      const radius=r*size
+      const devices=zones.map(z=>PartyCourse.device(z,k))
       const nearEnd=clamp((k-base*1.75-210)/240,0,1)
       if(k>=nextSplash){
         cycle++;splashStart=k;nextSplash=k+76+Math.floor(Math.random()*72)
@@ -108,7 +109,7 @@
         show:nearEnd<1?clamp(Math.min(beat,104-beat)/16,0,1):0,
         jet:nearEnd<1?clamp(Math.min((beat-40)/11,(83-beat)/21),0,1):0}
       const gates=mouths.map(m=>{
-        if(m.trap&&m.arrived==null&&[...live].some(b=>b.y+radius>=m.y-39*u))m.arrived=k
+        if(m.trap&&m.arrived==null&&[...live].some(b=>b.y+b.r>=m.y-39*u))m.arrived=k
         const charge=m.arrived==null?0:clamp((k-m.arrived)/m.hold,0,1)
         const locked=m.trap&&charge<1&&nearEnd<1
         const open=locked?0:Math.max(nearEnd,clamp(.49+.75*Math.cos(m.phase+t*m.rate),0,1))
@@ -141,33 +142,33 @@
       const active=[...live]
       const ranks=active.slice().sort((a,b)=>b.y-a.y)
       const front=ranks[0].y
-      steps.push({tools,jets,whale,gates,event,act,radius,leader:ranks[0].i,live:ranks.map(p=>p.i),finished:tracks.length})
+      steps.push({tools,jets,whale,gates,event,act,devices,leader:ranks[0].i,live:ranks.map(p=>p.i),finished:tracks.length})
       for(const a of active){
         // 간격이 벌어질수록 파란 추진력이 세진다. 가속 중에도 모든 장애물과 충돌한다.
-        const boost=clamp(((front-a.y)/h-.39)*2.4,0,1)
-        a.path.push([a.x,a.y,boost])
-        a.r=radius
-        a.vy+=(.59+boost*1.24)*u
+        const boost=clamp(((front-a.y)/h-.30)*2.7,0,1)
+        a.vy+=(.59+boost*1.72)*u
+        const {active:prize,fast}=PartyCourse.reward(a,k,u,r)
+        a.path.push([a.x,a.y,boost,prize,a.r])
         const band=bands[Math.floor(a.y/h)]
         if(act==='magnet')for(const p of band){
           const dx=p.x-a.x,dy=p.y-a.y,d=Math.hypot(dx,dy)
           if(p.toy==='duck'&&d>0&&d<192*u){a.vx+=dx/d*1.35*u;a.vy+=dy/d*1.35*u}
         }
-        if(act==='disco')a.vx+=1.96*u*Math.sin(k*.22+event.dir*2)
-        if(act==='turbo'){a.vy+=1.14*u;a.vx+=Math.sin(a.i*4.73)*.43*u}
         if(act==='soda'&&a.soda!==event&&Math.sin(a.x/w*tau*2+t*3)>.3){
           a.soda=event;a.vy=-10.8*u;a.vx+=event.dir*3*u
         }
         for(let j=0;j<winds.length;j++){
           if(Math.abs(a.y-winds[j].y)<winds[j].height/2)a.vx+=jets[j]*.81*u
         }
-        a.vx=clamp(a.vx,-16*u,16*u);a.vy=clamp(a.vy,-15*u,((act==='turbo'?21:15)+boost*6)*u)
+        a.vx=clamp(a.vx,-16*u,16*u);a.vy=clamp(a.vy,-15*u,((fast?24:15)+boost*7)*u)
         a.x+=a.vx;a.y+=a.vy
       }
       const solid=k<max
       if(solid)for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++)
-        PartyMotion.collide(active[i],active[j],act==='jelly'?1.15:.84)
+        PartyMotion.collide(active[i],active[j],active[i].r>r||active[j].r>r?1.23:.84)
       for(const a of active){
+        const radius=a.r
+        PartyCourse.through(zones,devices,a,k,hits)
         if(solid)for(const g of gates){
           if(a.y<g.y-radius-19*u||a.y>g.y+radius+19*u)continue
           if(a.x>g.left+radius&&a.x<g.right-radius)continue
@@ -195,7 +196,7 @@
           if(Math.abs(a.vx)<u*.56)a.vx=(nx<0?-1:1)*u*1.42
         }
         if(a.x<radius||a.x>w-radius){
-          a.x=clamp(a.x,radius,w-radius);a.vx*=(act==='jelly'?-1.5:-.94)
+          a.x=clamp(a.x,radius,w-radius);a.vx*=-.94
         }
         if(a.y<radius){a.y=radius;a.vy=Math.abs(a.vy)}
         bank(a,chute,u)
@@ -208,12 +209,13 @@
         if(a.y>=length){
           const prev=a.path.at(-1)[1]
           a.finish=k+clamp((length-prev)/Math.max(.001,a.y-prev),0,1)
-          a.path.push([a.x,length,0]);tracks.push(a);live.delete(a)
+          a.path.push([a.x,length,0,'',r]);tracks.push(a);live.delete(a)
         }
       }
     }
     tracks.sort((a,b)=>a.finish-b.finish)
-    return {game:'marble',list,w,h,u,seconds,pegs,r,winds,events,sections,steps:steps.length,timeline:steps,tracks,hits,length,max,chute,ranked:tracks.map(a=>a.p)}
+    const pickups=hits.filter(hit=>hit.item)
+    return {game:'marble',list,w,h,u,seconds,pegs,r,winds,events,sections,steps:steps.length,timeline:steps,tracks,hits,pickups,length,max,chute,zones,ranked:tracks.map(a=>a.p)}
   }
 
   // 뽑는 자리까지 골인하면 곧바로 끝난다. 막판 경합을 조금 더 느리게 보여 준다.
@@ -447,7 +449,7 @@
     const target=reps?0:s.round.place||0,count=reps?1:s.round.results.length
     const clock=raceTime(sim,t/s.duration,target,count),k=Math.floor(clock)
     const frame=timeline[Math.min(k,steps-1)],next=timeline[Math.min(k+1,steps-1)]
-    const r=frame.radius,act=frame.act
+    const act=frame.act
     const blend=(a,b)=>a+(b-a)*(clock-k)
     const watch=Math.max(0,target-frame.finished)
     const current=t>=s.duration||!t?null:frame.live[watch]
@@ -496,7 +498,10 @@
         }
       }
     }
-    if(act==='disco')streaks(c,w,cam+height*.31,Math.sign(Math.sin(k*.22+frame.event.dir*2))||1,s.reduce?0:t,.56,u)
+    for(const z of sim.zones){
+      if(z.end<cam||z.start>cam+height)continue
+      PartyCourse.paint(c,z,frame.devices[z.id],k,s.reduce,kit)
+    }
     if(k<sim.max){
       for(const g of frame.gates)if(g.y>cam-52*u&&g.y<cam+height+52*u)jaws(c,g,w,u,text)
       for(const p of pegs){
@@ -538,6 +543,7 @@
     for(const i of order){
       const v=tracks[i]
       const [x,y]=pos(v),done=v.finish<=k
+      const prize=v.path[k]?.[3]||'',r=v.path[k]?.[4]||sim.r
       if(reps&&!done&&y<cam+r)strays.push(v)
       if(y<cam-80||y>cam+height+80||done&&(i<target||i>=target+count))continue
       const boost=v.path[k]?.[2]||0
@@ -551,11 +557,12 @@
       }
       if(!s.reduce)for(let j=1;j<=7;j++){
         const p=v.path[k-j]
-        const trail=act==='turbo'?'#d5ff5a90':v.i===current?'#ffbf495e':'#adffff25'
+        const trail=prize==='rocket'?'#d5ff5a90':v.i===current?'#ffbf495e':'#adffff25'
         if(p)ellipse(c,p[0],p[1],r*(1-j*.12),r*(1-j*.12),trail)
       }
       const first=t>0&&v===lead,here=first||done||v.i===current
-      ellipse(c,x,y,r+2,r+2,act==='jelly'?'#ff7dbe99':'#def9ff69',first?'#ffe44a':here?'#60ffed':act==='jelly'?'#ff95d6':'white',here?5:2)
+      if(prize)PartyCourse.aura(c,x,y,r,prize,t,s.reduce)
+      ellipse(c,x,y,r+2,r+2,'#def9ff69',first?'#ffe44a':here?'#60ffed':'white',here?5:2)
       player(v.p,x,y,r*.96,t,done?1:0,here,0,!s.locating)
       if(first)PartyArt.crown(c,x,y-1.05*r,r/54,-.17)
       if(s.locating){
@@ -574,7 +581,9 @@
     }
     if(last&&!reps&&sim.cue!==last&&t-(sim.soundTime??-1)>.27){
       sim.cue=last;sim.soundTime=t
-      if(last.toy==='whale'){kit.beep(240,.17,'sine',.15,0,780);kit.beep(620,.18,'sine',.14,.14,160)}
+      if(last.item){kit.beep(610,.13,'triangle',.1,0,930);kit.beep(900,.16,'triangle',.08,.09,1420)}
+      else if(last.toy==='boxing')kit.beep(205,.21,'triangle',.15,0,61)
+      else if(last.toy==='whale'){kit.beep(240,.17,'sine',.15,0,780);kit.beep(620,.18,'sine',.14,.14,160)}
       else if(last.toy==='arm'||last.toy==='spring')kit.beep(210,.21,'sine',.1,0,940)
       else kit.beep(560,.12,'triangle',.09,0,145)
     }
@@ -601,7 +610,10 @@
       const progress=clamp(focus/length,0,1)
       box(c,0,0,vw,8*u,0,'#101441')
       box(c,0,0,vw*progress,8*u,0,'#ffda33')
-      if(view.zoom>.27&&t<s.duration){
+      const zone=sim.zones.find(z=>focus>=z.start-.12*h&&focus<=z.end)
+      if(zone&&t>0){
+        PartyCourse.banner(c,zone,vw,focus,k,u,text)
+      }else if(view.zoom>.27&&t<s.duration){
         text(c,'결승 직선 코스!',vw*.5,41*u,32*u,'#ffe76c',ink,vw*.68,7*u)
       }else if(frame.event&&t>0&&t<s.duration){
         const [alert,msg,color]=tricks[frame.event.kind],str=act?msg:alert
@@ -612,6 +624,19 @@
     }
     const rank=Math.max(target,frame.finished)+1
     const note=!t?'양쪽에서 발사 준비!':highest?`현재 ${rank}등   ${highest.p.name}`:'골인!'
+    if(!reps&&t<s.duration&&view.zoom<.25){
+      const since=raceTime(sim,Math.max(0,t-1.25)/s.duration,target,count)
+      const recent=sim.pickups.filter(a=>a.k<=k&&a.k>=since).slice(-2)
+      const names={rocket:'로켓 발사!',mini:'콩알로 변신!',giant:'왕구슬로 변신!',gum:'풍선껌에 붙었다!'}
+      const y=vh-(target>0||count>1?111:55)*u
+      recent.forEach((item,j)=>{
+        const msg=sim.list[item.i].name+'  ·  '+names[item.toy]
+        const x=recent.length===1?vw/2:vw*(.27+.46*j)
+        const width=Math.min(vw*.88/recent.length,(msg.length*26+60)*u)
+        box(c,x-width/2,y,width,44*u,22*u,'#ffdc59',ink,3*u)
+        text(c,msg,x,y+23*u,26*u,ink,null,width-22*u)
+      })
+    }
     if(!reps&&(target>0||count>1)){
       const str=`${target+1}등${count>1?'부터 '+count+'자리':''} 당첨   ·   ${note}`
       const width=Math.min(vw*.92,(str.length*26+45)*u)

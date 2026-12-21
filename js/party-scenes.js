@@ -93,7 +93,8 @@
     if(p.progress<0)return from+' 조심!   '+(p.toy==='rice'?'급식실에서 탈출한 건…?':'꽥꽥 소리가 들려요!')
     return p.toy==='rice'?'주먹밥이 굴러간다!':'비켜! 지각한 오리야!'
   }
-  const words={banana:'미끌!',spring:'뿅!',duck:'꽥!',magnet:'철썩!',arm:'홈런!',bump:'통!',fall:'앗!',rice:'데굴!',goose:'꽥꽥!',whale:'딸꾹!',gate:'와작!',pop:'팡!'}
+  const words={banana:'미끌!',spring:'뿅!',duck:'꽥!',magnet:'철썩!',arm:'홈런!',bump:'통!',fall:'앗!',rice:'데굴!',goose:'꽥꽥!',whale:'딸꾹!',gate:'와작!',pop:'팡!',
+    washer:'빙글!',boxing:'퍽!',sneeze:'에취!',zoom:'쌩!',cork:'뻥!',gum:'쩍!',mini:'쏙!',giant:'왕!',rocket:'슝!'}
   function pop(c,x,y,kind,p,u){
     const scale=u*(.65+.53*Math.sin(Math.PI*p))
     c.save();c.translate(x,y-(32+58*p)*u);c.scale(scale,scale)

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 global.window = global
 const memory = new Map()
 global.localStorage = {getItem: key => memory.get(key) ?? null}
-for(const file of ['data','art','motion','events','scenes','games'])require('../js/party-'+file+'.js')
+for(const file of ['data','art','motion','course','events','scenes','games'])require('../js/party-'+file+'.js')
 const D = PartyData
 function sample() {
   memory.clear()
@@ -263,4 +263,83 @@ test('결승 플리퍼는 동시에 처지지 않고 양쪽이 번갈아 빠르�
     wasDown=left
   }
   assert.ok(changes>=8)
+})
+
+test('빠른 경기부터 긴 경기까지 합류 통로를 실제로 통과한 뒤 결승에 진입한다',()=>{
+  for(const [seconds,count] of [[4,1],[18,3],[40,7]]){
+    const sim=PartyGame.arena(D.current(sample()).people,1280,720,seconds,'marble')
+    assert.equal(sim.zones.length,count)
+    assert.equal(new Set(sim.zones.map(z=>z.kind)).size,Math.min(count,3))
+    assert.ok(sim.zones.at(-1).end<sim.chute.start)
+    for(const z of sim.zones){
+      const g=z.stopper
+      if(z.id)assert.ok(sim.zones[z.id-1].end<z.start)
+      assert.ok(g.visitors.size>0&&g.open>g.first)
+      assert.ok(z.waist<sim.w*.15)
+      for(const v of sim.tracks){
+        const k=v.path.findIndex(([,y])=>y>=g.y)
+        assert.ok(k>=g.open)
+        assert.ok(Math.abs(v.path[k][0]-z.center)<=z.waist+.001)
+        for(const [x,y] of v.path){
+          if(y<z.start||y>z.end)continue
+          const bounds=PartyCourse.limits(z,y)
+          assert.ok(bounds.l<=x+.001&&x<=bounds.r+.001)
+        }
+      }
+      const taken=z.prizes.filter(p=>p.taken!=null)
+      assert.equal(new Set(taken.map(p=>p.owner)).size,taken.length)
+      for(const p of taken){
+        const v=sim.tracks.find(v=>v.i===p.owner)
+        assert.equal(v.path[p.taken+1][3],p.kind)
+        assert.equal(sim.pickups.filter(hit=>hit.i===p.owner&&hit.k===p.taken&&hit.toy===p.kind).length,1)
+      }
+    }
+  }
+})
+
+test('마개를 한 구슬이 반복해서 때릴 때는 추가로 열리는 시간이 당겨지지 않는다',()=>{
+  const [z]=PartyCourse.course(3,1,1200,720,28,1)
+  const g=z.stopper,delay=g.delay,hits=[]
+  const tap=(i,k)=>PartyCourse.through([z],[PartyCourse.device(z,k)],
+    {i,x:z.center,y:g.y,r:28,vx:0,vy:2,routes:new Set()},k,hits)
+  tap(0,5)
+  tap(0,6)
+  assert.equal(g.delay,delay-4)
+  tap(1,7)
+  assert.equal(g.delay,delay-8)
+  tap(2,5+g.delay)
+  assert.equal(g.open,5+g.delay)
+  assert.equal(hits.filter(a=>a.toy==='cork').length,1)
+})
+
+test('돼지 코 양쪽은 가속과 재채기가 엇갈리고 한 구슬에 두 번 적용되지 않는다',()=>{
+  const z=PartyCourse.course(10,7,1200,720,28,1).find(z=>z.kind==='sneeze')
+  const d=PartyCourse.device(z,0),devices=[],hits=[]
+  devices[z.id]=d
+  assert.equal(PartyCourse.device(z,60).hot,-d.hot)
+  for(const side of [-1,1]){
+    const a={i:side,x:d.x+side*100,y:z.y,r:20,vx:0,vy:3,routes:new Set()}
+    PartyCourse.through([z],devices,a,0,hits)
+    assert.ok(side===d.hot?a.vy<0:a.vy>3)
+    a.vy=3
+    PartyCourse.through([z],devices,a,1,hits)
+    assert.equal(a.vy,3)
+  }
+  assert.deepEqual(hits.map(h=>h.toy).sort(),['sneeze','zoom'])
+})
+
+test('구슬별 변신과 가속은 획득한 구슬에만 적용되고 시간이 지나면 풀린다',()=>{
+  const byKind=kind=>({vx:1,vy:4,reward:kind?{start:0,end:52,kind}:undefined})
+  const [mini,giant,rocket,gum,plain]=['mini','giant','rocket','gum',''].map(byKind)
+  for(const a of [mini,giant,rocket,gum,plain])PartyCourse.reward(a,10,1,28)
+  assert.equal(plain.r,28)
+  assert.equal(plain.vy,4)
+  assert.ok(mini.r<plain.r&&giant.r>plain.r)
+  assert.ok(rocket.vy>plain.vy&&gum.vy<plain.vy)
+  PartyCourse.reward(gum,25,1,28)
+  assert.ok(gum.vy>plain.vy)
+  for(const a of [mini,giant,rocket,gum]){
+    assert.equal(PartyCourse.reward(a,52,1,28).active,'')
+    assert.equal(a.r,28)
+  }
 })
