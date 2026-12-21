@@ -265,24 +265,38 @@ test('결승 플리퍼는 동시에 처지지 않고 양쪽이 번갈아 빠르�
   assert.ok(changes>=8)
 })
 
-test('빠른 경기부터 긴 경기까지 합류 통로를 실제로 통과한 뒤 결승에 진입한다',()=>{
+test('경기마다 세 길을 섞어 배치하며 구슬이 벽을 넘지 않고 결승에 진입한다',()=>{
   for(const [seconds,count] of [[4,1],[18,3],[40,7]]){
     const sim=PartyGame.arena(D.current(sample()).people,1280,720,seconds,'marble')
     assert.equal(sim.zones.length,count)
     assert.equal(new Set(sim.zones.map(z=>z.kind)).size,Math.min(count,3))
+    assert.equal(new Set(sim.zones.map(z=>z.layout)).size,Math.min(count,3))
     assert.ok(sim.zones.at(-1).end<sim.chute.start)
     for(const z of sim.zones){
       const g=z.stopper
-      if(z.id)assert.ok(sim.zones[z.id-1].end<z.start)
-      assert.ok(g.visitors.size>0&&g.open>g.first)
-      assert.ok(z.waist<sim.w*.15)
+      if(z.id){
+        const prior=sim.zones[z.id-1]
+        assert.ok(prior.end<z.start)
+        assert.notEqual(prior.layout,z.layout)
+      }
+      assert.equal(!!g,z.layout==='funnel')
+      if(g)assert.ok(g.visitors.size>0&&g.open>g.first)
       for(const v of sim.tracks){
-        const k=v.path.findIndex(([,y])=>y>=g.y)
-        assert.ok(k>=g.open)
-        assert.ok(Math.abs(v.path[k][0]-z.center)<=z.waist+.001)
-        for(const [x,y] of v.path){
+        if(g){
+          const k=v.path.findIndex(([,y])=>y>=g.y)
+          assert.ok(k>=g.open)
+          assert.ok(Math.abs(v.path[k][0]-z.center)<=z.waist+.001)
+        }
+        let branch=0
+        for(const [k,[x,y]] of v.path.entries()){
           if(y<z.start||y>z.end)continue
-          const bounds=PartyCourse.limits(z,y)
+          if(z.island&&y>=z.island[0][0]&&y<=z.island.at(-1)[0]){
+            const left=PartyCourse.limits(z,y,-1,k)
+            const side=x<=left.r+.001?-1:1
+            if(branch)assert.equal(side,branch)
+            branch=side
+          }else branch=0
+          const bounds=PartyCourse.limits(z,y,branch,k)
           assert.ok(bounds.l<=x+.001&&x<=bounds.r+.001)
         }
       }
@@ -298,9 +312,10 @@ test('빠른 경기부터 긴 경기까지 합류 통로를 실제로 통과한 
 })
 
 test('마개를 한 구슬이 반복해서 때릴 때는 추가로 열리는 시간이 당겨지지 않는다',()=>{
-  const [z]=PartyCourse.course(3,1,1200,720,28,1)
-  const g=z.stopper,delay=g.delay,hits=[]
-  const tap=(i,k)=>PartyCourse.through([z],[PartyCourse.device(z,k)],
+  const z=PartyCourse.course(10,7,1200,720,28,1).find(z=>z.stopper)
+  const g=z.stopper,delay=g.delay,hits=[],devices=[]
+  devices[z.id]=PartyCourse.device(z,0)
+  const tap=(i,k)=>PartyCourse.through([z],devices,
     {i,x:z.center,y:g.y,r:28,vx:0,vy:2,routes:new Set()},k,hits)
   tap(0,5)
   tap(0,6)
@@ -310,6 +325,38 @@ test('마개를 한 구슬이 반복해서 때릴 때는 추가로 열리는 시
   tap(2,5+g.delay)
   assert.equal(g.open,5+g.delay)
   assert.equal(hits.filter(a=>a.toy==='cork').length,1)
+})
+
+test('갈림길의 중앙 벽이 구슬을 나누고 두 길에 아이템을 한 개씩 준다',()=>{
+  const z=PartyCourse.course(10,7,1200,720,28,1).find(z=>z.island)
+  const hits=[],devices=[]
+  devices[z.id]=PartyCourse.device(z,0)
+  for(const side of [-1,1]){
+    const i=side<0?0:1
+    const prize=z.prizes[i]
+    const lane=PartyCourse.limits(z,prize.y,side)
+    const a={i,x:(lane.l+lane.r)/2,y:prize.y,vx:0,vy:3,r:28,routes:new Set()}
+    PartyCourse.through([z],devices,a,0,hits)
+    assert.equal(a.side,side)
+    assert.equal(prize.owner,i)
+    a.x=z.center+side*(-5)
+    PartyCourse.through([z],devices,a,1,hits)
+    assert.ok(side<0?a.x<lane.r:a.x>lane.l)
+    a.y=z.island[2][0]+5
+    PartyCourse.through([z],devices,a,2,hits)
+    assert.equal(z.firstOut[side].i,i)
+  }
+  assert.equal(hits.filter(h=>h.item).length,2)
+})
+
+test('지그재그 길은 서로 반대쪽으로 꺾이며 줄무늬 벽이 구슬을 튕긴다',()=>{
+  const z=PartyCourse.course(10,7,1200,720,28,1).find(z=>z.layout==='slalom')
+  const [first,second]=[z.walls[1],z.walls[3]]
+  assert.ok((first[1]+first[2]-z.w)*(second[1]+second[2]-z.w)<0)
+  const a={i:0,x:z.dir===1?20:1180,y:first[0]-50,vx:0,vy:5,r:28,routes:new Set()},devices=[]
+  devices[z.id]=PartyCourse.device(z,0)
+  PartyCourse.through([z],devices,a,0,[])
+  assert.ok(a.vx*z.dir>0&&a.vy>0)
 })
 
 test('돼지 코 양쪽은 가속과 재채기가 엇갈리고 한 구슬에 두 번 적용되지 않는다',()=>{

@@ -222,8 +222,32 @@
   function raceTime(sim,progress,place,count){
     const finish=Math.ceil(sim.tracks[place+count-1].finish)
     const slow=Math.min(52,finish*.057),tail=Math.min(.107,2.24/sim.seconds)
-    return progress>=1?finish:progress<1-tail?(finish-slow)*progress/(1-tail):
-      finish-slow*(1-progress)/tail
+    if(progress>=1)return finish
+    if(progress>=1-tail)return finish-slow*(1-progress)/tail
+    // 양쪽 선두를 읽기 힘들 만큼 빨리 지나가는 갈림길에만 시간을 나눠 준다.
+    // 재생 시계만 조절하므로 실제 도착 순서와 결승의 슬로 모션은 그대로다.
+    const main=finish-slow,rate=main/((1-tail)*sim.seconds)
+    if(!sim.pacing||sim.pacing.finish!==finish){
+      const turns=[]
+      let total=main
+      for(const z of sim.zones){
+        if(!z.island||sim.seconds<7||z.exit>=main)continue
+        const span=z.exit-z.entry
+        const extra=clamp(rate*1.85-span,0,span*1.2)
+        if(extra>0){
+          turns.push({start:z.entry,end:z.exit+extra,extra})
+          total+=extra
+        }
+      }
+      sim.pacing={finish,turns,total}
+    }
+    let tick=sim.pacing.total*progress/(1-tail)
+    for(const {start,end,extra} of sim.pacing.turns){
+      if(tick<=start)break
+      if(tick<end)return tick-extra*smooth((tick-start)/(end-start))
+      tick-=extra
+    }
+    return tick
   }
   function fountain(c,sim,frame,t,reduced){
     const {length,u,h}=sim,{show,jet,x,beat}=frame.whale
@@ -500,7 +524,7 @@
     }
     for(const z of sim.zones){
       if(z.end<cam||z.start>cam+height)continue
-      PartyCourse.paint(c,z,frame.devices[z.id],k,s.reduce,kit)
+      PartyCourse.paint(c,z,frame.devices[z.id],k,s.reduce,kit,sim)
     }
     if(k<sim.max){
       for(const g of frame.gates)if(g.y>cam-52*u&&g.y<cam+height+52*u)jaws(c,g,w,u,text)
